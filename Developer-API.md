@@ -6,9 +6,6 @@ This is the technical documentation for the Developer API, Here we will explain 
 - [Custom Augments](#custom-augments)
 - [Custom Currency](#custom-currency)
 - [Custom Conditions](#custom-conditions)
-- [Custom Player Skills](#custom-player-skills)
-- [Custom Totem Upgrades](#custom-totem-upgrades)
-- [Custom Mobs](#custom-mobs)
 
 It is recommended that you have a good understanding of Java and Paper API before attempting to create custom content, you may join our [Discord](https://discord.com/invite/B9uCCVF) for help.
 
@@ -307,15 +304,3 @@ public class MyPlugin extends JavaPlugin {
     }
 }
 ```
-
-# Custom Player Skills
-
-not finished yet!
-
-# Custom Totem Upgrades
-
-not finished yet!
-
-# Custom Mobs
-
-not finished yet!
