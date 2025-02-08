@@ -24,6 +24,7 @@ repositories {
 }
 
 dependencies {
+    // Other dependencies... 
     compileOnly("dev.oribuin:fishing:${version}")
 }
 ```
