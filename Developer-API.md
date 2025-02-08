@@ -113,6 +113,7 @@ public class AugmentExample extends Augment {
 To register the augment, In your main class, You must register the augment using the `AugmentRegistry#register(Supplier<Augment>)` method.
 Here is an example of how to register the augment:
 
+
 ```java
 public class MyPlugin extends JavaPlugin {
 
