@@ -129,7 +129,7 @@ public class MyPlugin extends JavaPlugin {
 
 ### Registering Augment Events
 
-Found that the event you want to listen to is not being called? You must listen to the event yourself call the `AugmentRegistry#callEvent(Map<Augment, Integer>, Event)` method.
+Found that the event you want to listen to is not being called? You must listen to the event yourself call the `FishEventshandler#callEvents(Map<T extends FishEventsHandler, Integer>, Event)` method.
 
 Here is an example of how to use this method:
 
