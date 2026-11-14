@@ -7,7 +7,7 @@ This is the technical documentation for the Developer API, Here we will explain 
 - [Custom Currency](#custom-currency)
 - [Custom Conditions](#custom-conditions)
 
-It is recommended that you have a good understanding of Java and Paper API before attempting to create custom content, you may join our [Discord](https://discord.com/invite/B9uCCVF) for help.
+It is recommended that you have a good understanding of Java and Paper API, alongside adding Folia compatible features before attempting to create custom content, you may join our [Discord](https://discord.com/invite/B9uCCVF) for help.
 
 # Getting Started
 
@@ -68,12 +68,19 @@ In this example, we will create a custom augment that restores health when the p
 
 ```java
 import dev.oribuin.fishing.api.event.impl.FishCatchEvent;
+import dev.oribuin.fishing.config.TextMessage;
+import dev.oribuin.fishing.model.augment.Augment;
+import dev.oribuin.fishing.util.FishUtils;
+import dev.oribuin.fishing.util.Placeholders;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
+import org.spongepowered.configurate.objectmapping.ConfigSerializable;
 
+@ConfigSerializable
 public class AugmentExample extends Augment {
 
-    private static final Double HEALTH_RESTORED = 2.0;
+    private String formula = "<level> * 0.5";
+    private TextMessage message = new TextMessage("<#93bc80><b>Fishing <gray>| <white>You have restored <#93bc80><health> <white>health!")
 
     /**
      * Create a new type of augment with a name and description.
@@ -81,11 +88,9 @@ public class AugmentExample extends Augment {
      * Augment names must be unique and should be in snake_case, this will be used to identify the augment in the plugin, once implemented it should not be changed.
      */
     public AugmentExample() {
-        super("api-example", "Restores health when you catch a fish.");
-
-        // Register all the events that this augment will listen to.
-        // The default events are available in the {@link Augment} class, but they must be registered here to be used.
-        this.register(FishCatchEvent.class, this::onFishCatch);
+        super("api-example", "<gray>Restores health when you catch a fish.");
+        this.setMaxLevel(67);
+        this.registerListener(FishCatchEvent.class, this::onFishCatch);
     }
 
     /**
@@ -95,14 +100,15 @@ public class AugmentExample extends Augment {
      * @param level The level of the ability that was used, if applicable (0 if not)
      */
     @Override
-    public void onFishCatch(FishCatchEvent event, int level) {
+    public void onFishCatch(FishCatchEvent event) {
         AttributeInstance health = event.getPlayer().getAttribute(Attribute.MAX_HEALTH);
         if (health == null) return;
 
         if (event.getPlayer().getHealth() >= health.getValue()) return;
 
-        event.getPlayer().setHealth(Math.min(health.getValue(), event.getPlayer().getHealth() + HEALTH_RESTORED));
-        event.getPlayer().sendMessage("You have restored " + HEALTH_RESTORED + " health.");
+        double toRestore = FishUtils.evaluate(Placeholders.of("level", this.level).applyString(this.formula)); // <level> * 0.5
+        event.getPlayer().setHealth(Math.min(health.getValue(), event.getPlayer().getHealth() + toRestore));
+        message.send(event.getPlayer(), "health", toRestore);
     }
 
 }
@@ -113,15 +119,18 @@ public class AugmentExample extends Augment {
 To register the augment, In your main class, You must register the augment using the `AugmentRegistry#register(Supplier<Augment>)` method.
 Here is an example of how to register the augment:
 
-
 ```java
+import dev.oribuin.fishing.manager.AugmentManager;
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.java.JavaPlugin;
+
 public class MyPlugin extends JavaPlugin {
 
     @Override
     public void onEnable() {
         // Check if the Fishing plugin is enabled, not neccessary if the fishing plugin is a hard-dependency.
-        if (Bukkit.getPluginManager().isPluginEnabled()) {
-            AugmentRegistry.register(AugmentExample::new);
+        if (Bukkit.getPluginManager().isPluginEnabled("Fishing")) {
+            AugmentManager.register("example", AugmentExample.class);
         }
     }
 }
@@ -135,24 +144,184 @@ Here is an example of how to use this method:
 
 ```java
 import com.destroystokyo.paper.event.player.PlayerJumpEvent;
+import dev.oribuin.fishing.FishingPlugin;
 import dev.oribuin.fishing.model.augment.Augment;
-import dev.oribuin.fishing.model.augment.AugmentRegistry;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.NotNull;
 
 import java.util.Map;
 
 public class PluginListeners implements Listener {
 
-    @EventHandler(ignoreCancelled = true)
-    public void onJump(PlayerJumpEvent event) {
+    /**
+     * Call all the player's augments when they jump
+     *
+     * @param event The player jump event
+     */
+    @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
+    public void onJump(@NotNull PlayerJumpEvent event) {
+        FishingPlugin plugin = FishingPlugin.get();
         ItemStack rod = event.getPlayer().getInventory().getItemInMainHand();
-        Map<Augment, Integer> augments = AugmentRegistry.from(rod);
-        AugmentRegistry.callEvent(augments, event);
+        Map<String, Augment> augments = plugin.getAugmentManager().getAugments(rod);
+        augments.values().forEach(augment -> augment.handleEvent(event));
     }
 
 }
+```
+
+# Custom Totem Upgrades
+
+Totem Upgrades are bought and applied to a player's totem, they can be created by extending the `TotemUpgrade` class. All upgrades class names should begin with `TUpgrade` to differentiate between player skill upgrades. (TotemUpgradeName would be simply too long...)
+
+You can find examples of existing implementations [here](Ihttps://github.com/Oribuin/Fishing/tree/main/src/main/java/dev/oribuin/fishing/model/totem/upgrade/impl).
+
+```java
+import com.destroystokyo.paper.ParticleBuilder;
+import dev.oribuin.fishing.FishingPlugin;
+import dev.oribuin.fishing.api.event.impl.InitialFishCatchEvent;
+import dev.oribuin.fishing.model.totem.Totem;
+import dev.oribuin.fishing.model.totem.upgrade.Toggleable;
+import dev.oribuin.fishing.model.totem.upgrade.TotemTickable;
+import dev.oribuin.fishing.model.totem.upgrade.TotemUpgrade;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.Particle;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.NotNull;
+import org.spongepowered.configurate.objectmapping.ConfigSerializable;
+
+import java.util.List;
+import java.util.function.Supplier;
+
+/**
+ * Creates a new totem upgrade within the plugin. TotemTickable is an optional interface that will add a task to the upgrade, Totem Upgrades can only have an impact while the totem is activated, anything else would probably be performance intensive and probably wouldn't be very balanced.
+ * <p>
+ * To be honest, all totem upgrades should probably be toggleable to stop it from being MISERABLE for the player, but its fine to not do that too...
+ */
+@ConfigSerializable
+public class TUpgradeExample extends TotemUpgrade implements TotemTickable, Toggleable {
+
+    private transient boolean activated; // transient = not added in the config
+
+    /**
+     * Creates a new totem upgrades with the name "example"
+     */
+    public TUpgradeExample() {
+        super();
+        this.activated = false;
+        this.description = List.of("<gray>Gives the player a diamond when they catch a custom fish");
+        this.upgradeIcon.setMaterial(Material.DIAMOND); // Try to make icons make sense & are unique
+        this.upgradeIcon.setLore(this.description, this.upgradeIcon.getLore()); // lore :) description maybe go in constructor actually... 
+        this.registerListener(InitialFishCatchEvent.class, this::onInitialCatch);
+
+    }
+
+    /**
+     * Get the identifier for the totem upgrade
+     *
+     * @return The upgrade supplier
+     */
+    @Override
+    public Supplier<String> getIdentifier() {
+        return () -> "example";
+    }
+
+    /**
+     * The functionality provided when a player is first starting to catch a fish, Use this to determine how many fish should be generated.
+     *
+     * @param event The event that was called when the fish was caught
+     */
+    @Override
+    public void onInitialCatch(InitialFishCatchEvent event) {
+        Player player = event.getPlayer();
+        ItemStack diamond = new ItemStack(Material.DIAMOND);
+        player.getScheduler().run(FishingPlugin.get(),
+                _ -> player.getInventory().addItem(diamond),
+                null
+        );
+    }
+
+
+    /**
+     * The functionality to run async while the totem is active
+     *
+     * @param totem The totem that is active
+     */
+    @Override
+    public void tick(@NotNull Totem totem) {
+        Location position = totem.getPosition();
+        double radius = totem.getRadius();
+
+        // spawn blue particles around the totem
+        ParticleBuilder builder = new ParticleBuilder(Particle.FALLING_DUST);
+        builder.speed(0);
+        builder.location(position);
+        builder.offset(radius, radius, radius);
+        builder.data(Material.LIGHT_BLUE_CONCRETE_POWDER.createBlockData());
+        builder.count(5);
+        builder.spawn();
+    }
+
+
+    /**
+     * Whether the task should be run asynchronously, If the server is running folia this is ignored
+     *
+     * @return Whether the task needs to be run synchronously
+     */
+    @Override
+    public boolean isAsync() {
+        return true; // effects = async, modifying entities/world not async :)
+    }
+
+    /**
+     * Check whether a totem upgrade has been toggled on
+     *
+     * @return Whether the totem upgrade is activated
+     */
+    @Override
+    public boolean isActivated() {
+        return this.activated;
+    }
+
+    /**
+     * Set a totem upgrade to activated or not
+     *
+     * @param activated Whether the totem upgrade is activated
+     */
+    @Override
+    public void setActivated(boolean activated) {
+        this.activated = activated;
+    }
+
+}
+```
+
+### Registering the Upgrade
+
+To register the totem upgrade, In your main class, You must register the currency using the `TotemUpgradeRegistry#register(String, Class<TotemUpgrade>)` method.
+
+Here is an example of how to register the upgrade:
+
+```java
+import dev.oribuin.fishing.model.totem.upgrade.TotemUpgradeRegistry;
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.java.JavaPlugin;
+
+public class MyPlugin extends JavaPlugin {
+
+    @Override
+    public void onEnable() {
+        // Check if the Fishing plugin is enabled, not neccessary if the fishing plugin is a hard-dependency.
+        if (Bukkit.getPluginManager().isPluginEnabled("Fishing")) {
+            TotemUpgradeRegistry.register("example", TUpgradeExample.class);
+        }
+    }
+}
+```
 ```
 
 # Custom Currency
@@ -243,12 +412,16 @@ To register the currency, In your main class, You must register the currency usi
 Here is an example of how to register the currency:
 
 ```java
+import dev.oribuin.fishing.model.economy.CurrencyRegistry;
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.java.JavaPlugin;
+
 public class MyPlugin extends JavaPlugin {
 
     @Override
     public void onEnable() {
         // Check if the Fishing plugin is enabled, not neccessary if the fishing plugin is a hard-dependency.
-        if (Bukkit.getPluginManager().isPluginEnabled()) {
+        if (Bukkit.getPluginManager().isPluginEnabled("Fishing")) {
             CurrencyRegistry.register(BankCurrency::new);
         }
     }
@@ -264,25 +437,36 @@ Existing implementations of conditions can be found [here](https://github.com/Or
 In this example, we will create a custom condition that checks if the player has a specified statistic
 
 ```java
+import dev.oribuin.fishing.model.condition.CatchCondition;
+import dev.oribuin.fishing.model.fish.Fish;
+import org.bukkit.Statistic;
+import org.bukkit.entity.FishHook;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.jetbrains.annotations.NotNull;
+import org.spongepowered.configurate.objectmapping.meta.Comment;
+
 public class StatisticCondition extends CatchCondition {
 
-    private Statistic statistic; // The statistic the player needs to have
-    private int amount; // The amount of the statistic the player needs to have
+    @Comment("The statistic the player that needs to be met")
+    private Statistic statistic = null;
 
-    @Override
-    public boolean shouldRun(Fish fish) {
-        return this.statistic != null;
-    }
+    @Comment("The required number of times that statistic has been incremeneted.")
+    private int amount = 1;
 
+    /**
+     * Check if the player meets the condition to catch the fish or not
+     *
+     * @param fish   The fish the player is trying to catch
+     * @param player The player to check
+     * @param rod    The fishing rod the player is using
+     * @param hook   The fishhook the player is using
+     *
+     * @return Results in true if the player can catch the fish
+     */
     @Override
-    public boolean check(Fish fish, Player player, ItemStack rod, FishHook hook) {
-        return player.getStatistic(this.statistic) >= this.amount;
-    }
-
-    @Override
-    public void loadSettings(@NotNull CommentedConfigurationSection config) {
-        this.statistic = Statistic.valueOf(config.getString("statistic", "FISH_CAUGHT")); // FishUtils#getEnum is preferred
-        this.amount = config.getInt("amount", 1);
+    public boolean check(@NotNull Fish fish, @NotNull Player player, @NotNull ItemStack rod, @NotNull FishHook hook) {
+        return player.getStatistic(statistic) >= this.amount;
     }
 
 }
@@ -295,12 +479,16 @@ To register the condition, In your main class, You must register the condition u
 Here is an example of how to register the condition:
 
 ```java
+import dev.oribuin.fishing.model.condition.ConditionRegistry;
+import org.bukkit.Bukkit;
+import org.bukkit.plugin.java.JavaPlugin;
+
 public class MyPlugin extends JavaPlugin {
 
     @Override
     public void onEnable() {
         // Check if the Fishing plugin is enabled, not neccessary if the fishing plugin is a hard-dependency.
-        if (Bukkit.getPluginManager().isPluginEnabled()) {
+        if (Bukkit.getPluginManager().isPluginEnabled("Fishing")) {
             ConditionRegistry.register(StatisticCondition::new);
         }
     }
