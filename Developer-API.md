@@ -4,6 +4,7 @@ This is the technical documentation for the Developer API, Here we will explain 
 
 - [Getting Started](#getting-started)
 - [Custom Augments](#custom-augments)
+- [Custom Totem Upgrades](#custom-totem-upgrades)
 - [Custom Currency](#custom-currency)
 - [Custom Conditions](#custom-conditions)
 
@@ -321,7 +322,6 @@ public class MyPlugin extends JavaPlugin {
         }
     }
 }
-```
 ```
 
 # Custom Currency
